@@ -1,0 +1,11 @@
+{
+  "name": "otube-tools",
+  "private": true,
+  "description": "Build/sign tooling for the OTube Tizen widget",
+  "type": "commonjs",
+  "dependencies": {
+    "jszip": "^3.10.2",
+    "node-forge": "^1.4.4",
+    "tizen": "https://github.com/reisxd/tizen.js/tarball/main"
+  }
+}

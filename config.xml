@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- config.xml — "OTube", a standalone Tizen widget (package TVYT000003: OTube
+     Ads is TVYT000002 and the legacy OTube TVYT000001, so they can co-exist).
+     The proxy that serves youtube.com/tv runs HERE, as a Node.js web service
+     of the package (tizen:service below) listening on 127.0.0.1:8792; the
+     launcher (index.html / js/shell.js) starts it and hands the window over to
+     http://127.0.0.1:8792/tv (no iframe). The 4K path is the mse-emss library,
+     imported as a dependency (see package.json).
+     The version attribute is stamped from package.json at build time. -->
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
+        id="http://otubemse.local/" version="1.0.0" viewmodes="maximized">
+  <tizen:application id="TVYT000003.otubemse" package="TVYT000003" required_version="3.0"/>
+  <content src="index.html"/>
+  <feature name="http://tizen.org/feature/screen.size.all"/>
+  <feature name="http://tizen.org/feature/web.service"/>
+  <icon src="icon.png" width="1024" height="1024"/>
+  <name>OTube</name>
+  <description>OTube — YouTube TV in 4K: local proxy and the mse-emss media library; no external server</description>
+  <author href="https://github.com/HammarNa" email="nabil0.hammar@gmail.com">HAMMAR.N</author>
+  <license>MIT</license>
+  <tizen:privilege name="http://tizen.org/privilege/internet"/>
+  <tizen:privilege name="http://developer.samsung.com/privilege/network.public"/>
+  <!-- launch our own service through launchAppControl(operation/service) -->
+  <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
+  <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+  <tizen:profile name="tv"/>
+  <tizen:setting screen-orientation="landscape" context-menu="disable"
+                 background-support="disable" encryption="disable"
+                 install-location="auto" hwkey-event="enable"/>
+  <tizen:service id="TVYT000003.Service" auto-restart="true" on-boot="true">
+    <tizen:content src="service/index.js"/>
+    <tizen:name>Service</tizen:name>
+    <tizen:description>local YouTube proxy (port 8792)</tizen:description>
+  </tizen:service>
+  <access origin="*" subdomains="true"/>
+  <tizen:allow-navigation href="*"/>
+</widget>

@@ -1,0 +1,38 @@
+{
+  "name": "otube",
+  "version": "1.0.0",
+  "private": true,
+  "description": "OTube — YouTube TV in 4K, standalone Tizen widget: local proxy + the mse-emss library imported as a dependency",
+  "license": "MIT",
+  "dependencies": {
+    "mse-emss": "file:../mse-emss"
+  },
+  "scripts": {
+    "vendor": "node tools/vendor-lib.js",
+    "build": "node tools/vendor-lib.js && node tools/build.js",
+    "build:unsigned": "node tools/vendor-lib.js && node tools/build.js --no-sign",
+    "release": "bash tools/release.sh",
+    "check": "node tools/check-bundles.js"
+  },
+  "author": "HammarNa",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/HammarNa/otube.git"
+  },
+  "homepage": "https://github.com/HammarNa/otube#readme",
+  "bugs": {
+    "url": "https://github.com/HammarNa/otube/issues"
+  },
+  "keywords": [
+    "youtube",
+    "samsung-tv",
+    "tizen",
+    "4k",
+    "hdr",
+    "av1",
+    "vp9",
+    "emss",
+    "smart-tv",
+    "tizen-web-app"
+  ]
+}

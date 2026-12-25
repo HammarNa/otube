@@ -1,0 +1,78 @@
+name: Release
+
+# Builds the signed widget and attaches it to a GitHub Release.
+# Triggered by pushing a version tag (v1.2.3) or manually from the Actions tab.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to build (leave empty to use package.json)'
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      # the library is a file: dependency (package.json: "mse-emss": "file:../mse-emss")
+      # actions/checkout refuses a path outside the workspace, so the library lands
+      # in .deps/ and the dependency path is repointed for the CI run only.
+      - name: Check out the mse-emss library
+        uses: actions/checkout@v4
+        with:
+          repository: HammarNa/mse-emss
+          path: .deps/mse-emss
+
+      - name: Point the mse-emss dependency at the checkout
+        run: npm pkg set dependencies.mse-emss="file:.deps/mse-emss"
+
+      - name: Install the app dependencies (mse-emss)
+        run: npm install --no-audit --no-fund
+
+      - name: Install signing tool dependencies
+        working-directory: tools
+        run: npm install --no-audit --no-fund
+
+      - name: Bring the mse-emss bundle into the widget
+        run: node tools/vendor-lib.js
+
+      - name: Optionally set the version
+        if: github.event_name == 'workflow_dispatch' && inputs.version != ''
+        run: npm version "${{ inputs.version }}" --no-git-tag-version --allow-same-version
+
+      - name: Build and sign
+        env:
+          AUTHOR_P12_B64: ${{ secrets.AUTHOR_P12_B64 }}
+          DISTRIBUTOR_P12_B64: ${{ secrets.DISTRIBUTOR_P12_B64 }}
+          KEY_PASS: ${{ secrets.KEY_PASS }}
+        run: node tools/build.js
+
+      - name: Checksums
+        run: cd dist && sha256sum *.wgt | tee SHA256SUMS.txt
+
+      - name: Read the version
+        id: v
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            gh release upload "v$VERSION" dist/*.wgt dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "v$VERSION" dist/*.wgt dist/SHA256SUMS.txt \
+              --title "OTube $VERSION" --generate-notes
+          fi
