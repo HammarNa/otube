@@ -23,9 +23,17 @@ if [ -n "$(git status --porcelain)" ]; then
   echo "working tree is not clean" >&2
   exit 1
 fi
+# the notes are a summary written for the version - what changed, what is fixed -
+# not the commit bodies; the release workflow publishes this file
+NOTES="docs/release-notes/v$VERSION.md"
+if [ ! -f "$NOTES" ]; then
+  echo "missing the release notes: $NOTES (what changed / what is fixed / what was removed)" >&2
+  exit 1
+fi
 
 npm version "$VERSION" --no-git-tag-version >/dev/null
-node tools/vendor-lib.js && node tools/build.js
+node tools/check-bundles.js
+node tools/build.js
 (cd dist && sha256sum ./*.wgt > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
 if [ "$LOCAL" = "1" ]; then

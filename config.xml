@@ -8,7 +8,7 @@
      imported as a dependency (see package.json).
      The version attribute is stamped from package.json at build time. -->
 <widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
-        id="http://otubemse.local/" version="1.0.0" viewmodes="maximized">
+        id="http://otubemse.local/" version="1.0.1" viewmodes="maximized">
   <tizen:application id="TVYT000003.otubemse" package="TVYT000003" required_version="3.0"/>
   <content src="index.html"/>
   <feature name="http://tizen.org/feature/screen.size.all"/>

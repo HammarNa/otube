@@ -3,10 +3,6 @@
  *
  *   node tools/build.js [--out <file.wgt>] [--no-sign]
  *
- * Refuses to package a stale mse-emss copy: service/assets/mse-emss.js must be
- * node_modules/mse-emss/dist/mse-emss.js (tools/vendor-lib.js, run by `npm run
- * build`).
- *
  * Reads the app version from package.json and writes it into config.xml, then
  * zips the app files (config.xml, index.html, icon.png, js/, service/) and
  * signs the package with a Tizen author certificate + a Samsung distributor
@@ -85,7 +81,9 @@ function collect() {
         const full = path.join(dir, f);
         const r = `${rel}/${f}`;
         if (fs.statSync(full).isDirectory()) walk(full, r);
-        else if (f !== ".DS_Store") add(r, full);
+        else if (f !== ".DS_Store") {
+          add(r, full);
+        }
       }
     })(path.join(ROOT, d), d);
   }
@@ -107,10 +105,6 @@ function stampVersion() {
 
 (async () => {
   const version = stampVersion();
-  /* the library bundle shipped in the widget must be the one npm resolved */
-  const { spawnSync } = require("child_process");
-  const v = spawnSync(process.execPath, [path.join(__dirname, "vendor-lib.js"), "--check"], { stdio: "inherit" });
-  if (v.status !== 0) throw new Error("mse-emss bundle out of date: run `npm run vendor` (or `npm run build`)");
   const out = path.resolve(arg("--out", path.join(ROOT, "dist", `otube-${version}.wgt`)));
   fs.mkdirSync(path.dirname(out), { recursive: true });
 

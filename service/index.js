@@ -5,12 +5,12 @@
 //
 //   http://127.0.0.1:8792/<path>  ->  https://www.youtube.com/<path>
 //   /cors-bypass/<url>            ->  generic relay (googlevideo, hot config…)
-//   /__inject.js /__vector.js     -> scripts injected into the page
+//   /__inject.js                  -> the userscript injected into the page
 //   /__ping                       -> readiness probe used by the launcher
 //
 // Rewriting and ad filtering live in rewrite.js, the injected userscript is
-// userscript.js, and /__vector.js is the mse-emss library + its install
-// (bundles.js — the library itself is a dependency, see package.json).
+// userscript.js, and the media library (mse-emss) is loaded by the page from
+// its CDN release — see bundles.js (LIB_URL + the install bootstrap).
 //
 // Tizen web service contract: module.exports = { onStart, onRequest, onStop }.
 "use strict";
@@ -23,9 +23,7 @@ var urlmod = require("url");
 var R = require("./rewrite.js");
 var B = require("./bundles.js");
 
-/* The page talks to 127.0.0.1 (same machine). The dev channel (./dev.js, a
- * local file) widens the listen address to 0.0.0.0 so the computer can reach
- * its log / pilot WebSocket at ws://<tv>:8792/__ws. */
+/* The page talks to 127.0.0.1 (same machine). */
 var PORT = 8792;
 var HOST = "127.0.0.1";
 var UPSTREAM = R.UPSTREAM;
@@ -51,15 +49,15 @@ var SCREEN_JS =
   "Object.defineProperty(window,n,{get:function(){return n===\"innerWidth\"?3840:2160;}," +
   "configurable:true});});}catch(e){}})();";
 
-/* Injects the userscript + the mse-emss bundle as early as possible so the
-   JSON.parse patch and the screen announcement are in place before the player
-   scripts run. */
+/* Injects the screen pre-script, the userscript and the media library as early
+   as possible so the JSON.parse patch, the screen announcement and the mse-emss
+   façade are in place before the player scripts run. */
 function injectIntoHtml(html, base) {
   html = R.rewriteText(html, base);
   var tag = '<script>' + SCREEN_JS + '</script>' +
-            '<script src="/__dev.js"></script>' +
             '<script src="/__inject.js"></script>' +
-            '<script src="/__vector.js"></script>';
+            B.libTag() +
+            '<script>' + B.bootJs() + '</script>';
   var m = /<head[^>]*>/i.exec(html);
   if (m) return html.slice(0, m.index + m[0].length) + tag + html.slice(m.index + m[0].length);
   var i = html.indexOf("</head>");
@@ -183,7 +181,6 @@ function relay(req, res, method, path, query, body) {
     up.on("error", function (e) {
       if (attempt++ < 1 && method !== "POST") return go();     // one retry
       var msg = String((e && e.message) || e);
-      errEv("proxy-error", { host: upHost, path: String(target).slice(0, 120), m: msg });
       if (res.headersSent) { try { res.end(); } catch (x) {} return; }
       json(res, 502, { error: "upstream", detail: msg });
     });
@@ -197,7 +194,6 @@ function relay(req, res, method, path, query, body) {
   go();
 }
 
-
 function onUpstream(res, method, r, up, base, upHost, target, path) {
   var status = r.statusCode;
   var ctype = r.headers["content-type"] || "application/octet-stream";
@@ -205,19 +201,6 @@ function onUpstream(res, method, r, up, base, upHost, target, path) {
   var rte = String(r.headers["transfer-encoding"] || "").toLowerCase();
   var rcl = r.headers["content-length"];
   var out = filtersIn(r.rawHeaders, base, loc);
-
-  /* the service's detector: an upstream refusal (YouTube 403/429 on a
-     googlevideo URL is the classic cause of a video that never starts).
-     A 404 on redirector.googlevideo.com/initplayback is expected noise: the
-     redirector URL is per session and the player retries it by itself. */
-  var benign = status === 404 && /redirector\.googlevideo\.com/.test(upHost || "") &&
-               /\/initplayback/.test(String(target) || "");
-  if (status >= 400 && !benign) {
-    errEv(status >= 500 ? "proxy-5xx" : "proxy-4xx", {
-      sev: status >= 500 ? "error" : "warn",
-      host: upHost, status: status, path: String(target).slice(0, 120)
-    });
-  }
 
   // Video streaming (initplayback / videoplayback / UMP): relay as it comes,
   // never buffer it — buffering a partly-downloaded stream caused 502s.
@@ -233,7 +216,6 @@ function onUpstream(res, method, r, up, base, upHost, target, path) {
     });
     r.on("end", function () { try { res.end(); } catch (e) {} });
     r.on("error", function (e) {
-      errEv("proxy-stream-cut", { host: upHost, path: String(target).slice(0, 120), m: String((e && e.message) || e).slice(0, 80) });
       try { res.end(); } catch (x) {}
     });
     return;
@@ -296,22 +278,6 @@ function headersObj(pairs) {
   return o;
 }
 
-
-/* ---- dev channel (log ring, error journal, WebSocket pilot) ------------- *
- * The dev channel lives in ./dev.js, a local file that is NOT in the
- * repository: it holds the log ring (/__log), the error journal (/__errlog,
- * errlog.json) and the WebSocket pilot (/__ws). When the file is absent — the
- * published app — every hook below is a no-op and those routes do not exist. */
-var DEV = null;
-try { DEV = require("./dev.js")({ DIR: DIR, json: json, readBody: readBody }); } catch (e) {}
-function logPush(e) { if (DEV && DEV.log) DEV.log(e); }
-function errEv(kind, o) {
-  var e = { ev: "err", src: "svc", sev: "error", kind: kind };
-  if (o) for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) e[k] = o[k];
-  logPush(e);
-  return e;
-}
-
 /* ---- routing ------------------------------------------------------------- */
 function handle(req, res) {
   var method = req.method || "GET";
@@ -322,22 +288,8 @@ function handle(req, res) {
   if (path === "/__ping") {
     return json(res, 200, { ok: true, node: process.version });
   }
-  /* the dev channel's HTTP side: /__log (ring) and /__errlog (error journal) */
-  if (DEV && (path === "/__log" || path === "/__errlog")) {
-    return DEV.http(req, res, method, path, query);
-  }
-  if (path === "/__dev.js") {
-    /* the page-side dev script (probes, log, pilot) — a local file, absent from
-       the repository: an empty script when it is not there */
-    try { return sendScript(res, fs.readFileSync(pathmod.join(DIR, "dev-userscript.js"), "utf8")); }
-    catch (e) { return sendScript(res, ""); }
-  }
   if (path === "/__inject.js") {
     try { return sendScript(res, fs.readFileSync(pathmod.join(DIR, "userscript.js"), "utf8")); }
-    catch (e) { return sendBytes(res, 404, Buffer.alloc(0), "text/plain"); }
-  }
-  if (path === "/__vector.js") {
-    try { return sendScript(res, B.vectorJs()); }
     catch (e) { return sendBytes(res, 404, Buffer.alloc(0), "text/plain"); }
   }
 
@@ -351,16 +303,10 @@ function handle(req, res) {
 var server = http.createServer(handle);
 server.on("error", function (e) {
   console.log("[otube] listen error " + ((e && e.message) || e));
-  logPush({ src: "svc", ev: "listen-error", m: String((e && e.message) || e) });
-  errEv("svc-error", { m: "listen " + String((e && e.message) || e).slice(0, 100) });
 });
-if (DEV) DEV.attach(server);           // WebSocket pilot (/__ws), dev only
-
-if (DEV) DEV.load();                   // the error journal of the previous run (dev only)
-var BIND = DEV ? "0.0.0.0" : HOST;
+var BIND = HOST;
 server.listen(PORT, BIND, function () {
   console.log("[otube] proxy http://" + BIND + ":" + PORT + " node " + process.version);
-  logPush({ src: "svc", ev: "start", host: BIND, port: PORT, node: process.version });
 });
 
 // Tizen web service contract (as TizenTube does: "avoid issues on newer

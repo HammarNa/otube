@@ -25,27 +25,14 @@ jobs:
         with:
           node-version: 20
 
-      # the library is a file: dependency (package.json: "mse-emss": "file:../mse-emss")
-      # actions/checkout refuses a path outside the workspace, so the library lands
-      # in .deps/ and the dependency path is repointed for the CI run only.
-      - name: Check out the mse-emss library
-        uses: actions/checkout@v4
-        with:
-          repository: HammarNa/mse-emss
-          path: .deps/mse-emss
-
-      - name: Point the mse-emss dependency at the checkout
-        run: npm pkg set dependencies.mse-emss="file:.deps/mse-emss"
-
-      - name: Install the app dependencies (mse-emss)
-        run: npm install --no-audit --no-fund
+      # the library is not vendored here: the page loads it from its CDN release
+      # (service/bundles.js LIB_URL), so there is nothing to check out or copy.
+      - name: Check what the page is served (CDN library URL)
+        run: node tools/check-bundles.js --online
 
       - name: Install signing tool dependencies
         working-directory: tools
         run: npm install --no-audit --no-fund
-
-      - name: Bring the mse-emss bundle into the widget
-        run: node tools/vendor-lib.js
 
       - name: Optionally set the version
         if: github.event_name == 'workflow_dispatch' && inputs.version != ''
@@ -65,14 +52,22 @@ jobs:
         id: v
         run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
 
+      # the notes are written for each version: a short summary of what changed
+      # and what is fixed, not the commit bodies (docs/release-notes/vX.Y.Z.md).
+      # --generate-notes is only the fallback when that file is absent.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.v.outputs.version }}
         run: |
+          NOTES="docs/release-notes/v$VERSION.md"
           if gh release view "v$VERSION" >/dev/null 2>&1; then
             gh release upload "v$VERSION" dist/*.wgt dist/SHA256SUMS.txt --clobber
+          elif [ -f "$NOTES" ]; then
+            gh release create "v$VERSION" dist/*.wgt dist/SHA256SUMS.txt \
+              --title "OTube $VERSION" --notes-file "$NOTES"
           else
+            echo "::warning::$NOTES is missing: falling back to --generate-notes" >&2
             gh release create "v$VERSION" dist/*.wgt dist/SHA256SUMS.txt \
               --title "OTube $VERSION" --generate-notes
           fi

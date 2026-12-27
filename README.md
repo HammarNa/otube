@@ -103,14 +103,54 @@ column is measured here.
 ## Dev — build
 
 ```sh
-npm install             # mse-emss, resolved as a file: dependency
-npm run build           # vendor the library, build and sign the .wgt
+npm run build           # build and sign the .wgt (needs keys/)
 npm run build:unsigned  # same, without the signing material
-npm run check           # smoke test of what the service serves to the page
+npm run check           # what the page is served (CDN library URL)
+npm run check -- --online   # … and the CDN answers 200 for that tag
 ```
 
 The app version in `package.json` is the single source of truth: the build stamps it
 into `config.xml` and names the widget `dist/otube-<version>.wgt`.
+
+The library ([mse-emss](https://github.com/HammarNa/mse-emss)) is **not vendored**:
+the page loads the bundle from its CDN release (`service/bundles.js`: `LIB_TAG` /
+`LIB_URL`), then installs it (`bootJs()`). `LIB_TAG` is `"latest"` — the app follows
+the newest library release, so a library fix reaches the TV without republishing the
+app; pin a tag (`"v1.0.1"`) there when a version has to be held. `npm run check`
+verifies the URL and the injected tags; `--online` adds that the CDN answers 200 (and
+prints the version `@latest` resolves to).
+
+## Release notes
+
+Each version has its notes in **`docs/release-notes/vX.Y.Z.md`**: a short summary of
+what changed, what was fixed and what was removed — not the commit bodies.
+`tools/release.sh` refuses to cut a version without that file, and the release
+workflow publishes it (`gh release create … --notes-file`; `--generate-notes` is
+only the fallback when the file is absent).
+
+So the commit messages are the material the notes are written from: they stay
+detailed and in English.
+
+- subject: `type(scope): what changes` — `fix`, `feat`, `chore`, `doc`, `test`,
+  `perf`, `refactor`; the scope is the module (`eos`, `seek`, `demux`, …)
+- body: the context and the measurement (TV numbers, measured figures, local dates
+  as `TV 27/12`), what changes, what was verified
+- no bare subjects: if the body has nothing to say, the commit is not ready
+- nothing sensitive in a commit: no token, no key, no local path, no device
+  serial, no LAN address — a commit is published forever
+
+```
+fix(eos): the drain is paced by the clock, not by 8 s - no silent tail
+
+TV 27/12: YouTube calls endOfStream() once its buffered range covers the
+duration (eos at ct 190 on a 290 s video); the platform takes audio only
+~ct + 2.5 s, so the fixed 8 s drain pushed 11 s and appendEndOfTrack froze the
+audio track at 208.78 s — 81 s of silence.
+
+- drainToEnd(): the deadline is no longer a duration, it follows the clock
+- eos-gap: what could not be pushed is traced (k, nx, end, left)
+- test: 208 checks, 0 FAIL; TV eos-tail: audio nx 213.04 / duration 214.06
+```
 
 ## License
 

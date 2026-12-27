@@ -1,16 +1,6 @@
 (function () {
   if (window.__yttv) return;
   window.__yttv = true;
-  /* Dev channel: the probes, the log (/__log) and the remote pilot (WebSocket)
-     live in dev-userscript.js, served as /__dev.js — a local file, not in the
-     repository. Absent: the hooks below do nothing. */
-  function dv(fn, a, b, c) {
-    try { if (window.__otubeDev && window.__otubeDev[fn]) return window.__otubeDev[fn](a, b, c); } catch (e) {}
-    return null;
-  }
-  function post(o) { dv("post", o); }
-  function errm(kind, sev, o) { return dv("errm", kind, sev, o); }
-  post({ ev: "hello", href: location.href, ua: navigator.userAgent });
 
   // 0quater) hide YouTube's debug watermark (« NO DEBUG ACCESS DOMAIN=… »),
   //   shown when the page is not served by youtube.com: <yt-debug-watermark>.
@@ -25,14 +15,13 @@
   // 0bis) persistent performance cap: the leanback player stores
   //   « yt-player-performance-cap » (and « -active-set ») in localStorage
   //   (30 days) when it judged playback was not smooth -> the quality stays
-  //   stuck (720p) even on a fast link. Remove both and report it.
+  //   stuck (720p) even on a fast link. Remove both.
   try {
     var pcap = localStorage.getItem("yt-player-performance-cap");
     var pset = localStorage.getItem("yt-player-performance-cap-active-set");
     if (pcap || pset) {
       localStorage.removeItem("yt-player-performance-cap");
       localStorage.removeItem("yt-player-performance-cap-active-set");
-      post({ ev: "cap", removed: String(pcap || "").slice(0, 160) + " | " + String(pset || "").slice(0, 80) });
     }
   } catch (e) {}
 
@@ -55,7 +44,6 @@
           data: JSON.stringify({ quality: q, previousQuality: cur || q }),
           creation: Date.now(), expiration: Date.now() + 30 * 864e5
         }));
-        post({ ev: "cap", removed: "quality " + cur + " -> " + q + " | " });
       }
     }
   } catch (e) {}
@@ -236,73 +224,6 @@
     }
   } catch (e) {}
 
-  // 1) player response (the manifest: formats, itags, sizes)
-  var of = window.fetch;
-  if (of) {
-    window.fetch = function (input, init) {
-      var url = (input && input.url) || String(input);
-      var p = of.apply(this, arguments);
-      if (/\/youtubei\/v1\/(player|next|browse)/.test(url)) {
-        p.then(function (res) {
-          try {
-            res.clone().text().then(function (txt) {
-              var j = null; try { j = JSON.parse(txt); } catch (e) {}
-              if (/\/player/.test(url) && j) {
-                var sd = j.streamingData || {};
-                var af = (sd.adaptiveFormats || []).map(function (f) {
-                  return { itag: f.itag, mime: f.mimeType, br: f.bitrate,
-                           w: f.width || 0, h: f.height || 0, fpi: f.fps || 0,
-                           cid: f.contentLength || 0 };
-                });
-                post({ ev: "player", vid: j.videoDetails && j.videoDetails.videoId,
-                       title: j.videoDetails && j.videoDetails.title, fmts: af });
-              }
-            });
-          } catch (e) {}
-        }, function () {});
-      }
-      return p;
-    };
-  }
-
-  // 2) MSE: init + segments actually pushed by the player
-  if (window.MediaSource && window.SourceBuffer) {
-    var osb = window.MediaSource.prototype.addSourceBuffer;
-    window.MediaSource.prototype.addSourceBuffer = function (mime) {
-      var sb;
-      try { sb = osb.apply(this, arguments); }
-      catch (e2) {
-        errm("sb-throw", "error", { m: "addSourceBuffer " + String((e2 && e2.message) || e2).slice(0, 80), mime: String(mime).slice(0, 60) });
-        throw e2;
-      }
-      try { post({ ev: "sb", mime: mime }); } catch (e) {}
-      sb.__yttv = { mime: mime, n: 0, bytes: 0 };
-      return sb;
-    };
-    var oap = window.SourceBuffer.prototype.appendBuffer;
-    window.SourceBuffer.prototype.appendBuffer = function (buf) {
-      try {
-        var st = this.__yttv;
-        if (st) {
-          var u8 = buf instanceof ArrayBuffer ? new Uint8Array(buf)
-                   : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-          st.n++; st.bytes += u8.length;
-          if (st.n <= 3 || (st.n % 50) === 0) {
-            var t4 = String.fromCharCode(u8[4], u8[5], u8[6], u8[7]);
-            post({ ev: "seg", mime: st.mime, n: st.n, bytes: u8.length,
-                   total: st.bytes, box: t4 });
-          }
-        }
-      } catch (e) {}
-      try { return oap.apply(this, arguments); }
-      catch (e2) {
-        errm("sb-throw", "error", { m: "appendBuffer " + String((e2 && e2.message) || e2).slice(0, 80),
-                                    state: this && this.updating ? "updating" : "idle" });
-        throw e2;
-      }
-    };
-  }
-
   // 5) forced quality: pin setPlaybackQualityRange(q, q) to the best quality
   //    available that fits the screen panel. This makes the outcome
   //    deterministic (the ABR no longer drops back and the retained quality
@@ -359,8 +280,6 @@
         if (key2 === done) return;
         p.setPlaybackQualityRange(best.q, best.q);
         done = key2;
-        post({ ev: "forced", q: best.h, ct: Math.round((v.currentTime || 0) * 10) / 10,
-               tgt: target, at: v.currentTime > 0 ? "play" : "start" });
       } catch (e2) {}
     }
     tryForce();
@@ -414,7 +333,6 @@
       ans = "stay";
       dlg.classList.add("open");
       render();
-      post({ ev: "exit-ask" });
     }
     function close() { if (dlg) dlg.classList.remove("open"); }
     function key(c) {
